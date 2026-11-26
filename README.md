@@ -65,6 +65,21 @@ nvm use 20
 
 Verify the hot reload server is active: `npm run dev:hot`
 
+## Performance features (2026-11)
+
+This client announces what it can do (`ynfinite-client-features` header). The Ynfinite server only uses a new way
+for clients that announce it, so older clients keep working unchanged.
+
+| Feature | What it does | Setting |
+|---|---|---|
+| Compression | The page answer (0.5–3 MB of JSON) arrives compressed (brotli or gzip, about 55–100 KB); curl decodes it | always on |
+| Unchanged parts | Large parts that rarely change (templates, global data) are kept in `tmp/static_pages/PARTS/`; the server sends a reference instead when nothing changed. Twig sees exactly the same data | always on |
+| Finished HTML only when safe | With `STATIC_PAGES=true`, a page is kept only when the server marks it the same for every visitor (`ynfinite-cacheable: 1`, servers from 2026-11), and never for visitors with a login. Before, a visitor could set the login cookies himself and read a member's stored page (bug B38) | `STATIC_PAGES` |
+| Warm-up after edits | After an edit the Ynfinite cacheservice views the purged pages once (signed `ynfinite-warm` header), so visitors get the new finished page at once | with `STATIC_PAGES=true` |
+| Timing | `Server-Timing` header on every page: total, request to Ynfinite (connect, wait), JSON decode, Twig, and the server's own largest steps | `YN_TIMING=true` (off by default: it shows internal timings to every visitor) |
+
+Tests of these parts: `docker run --rm -v "$PWD":/app -v <client>/vendor:/app/vendor -w /app/public ynfinite-bootstrap-php php ../tests/perf/run.php`
+
 ## Migrating Vite Hot Reload to Another Project
 
 ### Required Files

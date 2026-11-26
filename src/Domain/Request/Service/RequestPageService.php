@@ -25,7 +25,13 @@ final class RequestPageService extends RequestService
 
         $postBody = $this->getBody($request);
 
-        $request = $this->request(trim($path), $this->settings["services"]["frontend"], $postBody, $jsonResponse);
+        // warm-up views after an edit (step 52): the signature goes on to the server, which then does not count a view
+        $warm = $_SERVER['HTTP_YNFINITE_WARM'] ?? '';
+        if ($warm !== '' && strlen($warm) < 200) {
+            $this->curlHandler->addHeader('ynfinite-warm', $warm);
+        }
+
+        $request = $this->request(trim($path), $this->settings["services"]["frontend"], $postBody, $jsonResponse, true);
         if(isset($request["body"])){
             $statusCode = $request["statusCode"];
             $body = $request["body"];
