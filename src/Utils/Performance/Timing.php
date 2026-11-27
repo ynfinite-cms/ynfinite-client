@@ -35,6 +35,12 @@ final class Timing
     }
 
     /** Runs $fn and adds its duration under $name */
+    /** Milliseconds since start(): for steps that begin with the page view (boot) */
+    public static function elapsed(): float
+    {
+        return self::$start === null ? 0.0 : (microtime(true) - self::$start) * 1000;
+    }
+
     public static function measure(string $name, callable $fn)
     {
         $begin = microtime(true);

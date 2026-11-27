@@ -30,6 +30,8 @@ final class RenderPageAction
         ServerRequestInterface $request, 
         ResponseInterface $response
     ): ResponseInterface {
+        // until here: .env, container, Slim, session, the services this action needs (YN_TIMING)
+        Timing::add('boot', Timing::elapsed());
         try {
             if(!$this->requestPageService->isValidUrl()){
                 http_response_code(410);

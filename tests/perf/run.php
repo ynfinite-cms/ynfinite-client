@@ -101,6 +101,30 @@ $retried = $service->page();
 check('missing kept part: asked again without parts', count($fakeCurl->sent) === 2 && $fakeCurl->sent[0] !== '' && $fakeCurl->sent[1] === '');
 check('missing kept part: the retry answer is resolved (templates-once)', $retried['body']['templates'] === $templates && $retried['body']['data']['templates'] === $templates);
 
+// --- MySQL only when the list of stored pages is used (Phase 17) ---------------------------------------------------
+// Every page view built the cache repository, and the container's Manager factory connected to MySQL to ask
+// information_schema whether static_cache exists. The repository now checks that on its first use.
+$definitions = require __DIR__ . '/../../config/container.php';
+$databaseFile = $base . '/static-cache.sqlite';
+touch($databaseFile);
+$fakeSettings = new class($databaseFile) implements \Psr\Container\ContainerInterface {
+    private $file;
+    public function __construct($file) { $this->file = $file; }
+    public function get(string $id) { return ['ynfinite' => ['db' => ['driver' => 'sqlite', 'database' => $this->file, 'prefix' => '']]]; }
+    public function has(string $id): bool { return true; }
+};
+$capsule = $definitions[\Illuminate\Database\Capsule\Manager::class]($fakeSettings);
+check('building the database manager opens no connection', count($capsule->getDatabaseManager()->getConnections()) === 0);
+$repository = new \App\Domain\Request\Repository\RequestCacheRepository($capsule);
+check('nothing stored yet: purging works without the table', $repository->invalidateCache(['PAGE_none']) === 0);
+check('storing a page creates the table and the row', $repository->createCache('PAGE_a', 'file-a') === 1
+    && $capsule->getConnection()->table('static_cache')->count() === 1);
+check('storing the same page again updates it', $repository->createCache('PAGE_a', 'file-a') === 1
+    && $capsule->getConnection()->table('static_cache')->count() === 1);
+$columns = $capsule->getConnection()->getSchemaBuilder()->getColumnListing('static_cache');
+sort($columns);
+check('the table has the same columns as before', $columns === ['cache_key', 'created_at', 'filename', 'id', 'type', 'updated_at']);
+
 // --- purge signature (B39) -----------------------------------------------------------------------------------------
 $key = 'site-api-key';
 $now = 1795800000;
