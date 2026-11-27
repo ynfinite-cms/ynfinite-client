@@ -80,9 +80,13 @@ for clients that announce it, so older clients keep working unchanged.
 | Twig compile cache | Twig keeps compiled templates in `tmp/twig_cache/` (if that folder exists and is writable) instead of compiling every template on every page view. The consent tags (`isCookieActive`, `isScriptActive`, `getCookieConsent`) now decide per visitor when the page renders, so the cache gives the same HTML as before | `YN_TWIG_CACHE=true` (default; `false` turns it off) |
 | Timeouts | Connecting to Ynfinite gives up after `YN_CONNECT_TIMEOUT` seconds (default 5), the whole request after `YN_TIMEOUT` seconds (default 60, at least 5). Before, a hanging request never ended. On PHP 8.5 and later, connections to Ynfinite are reused between page views | `YN_CONNECT_TIMEOUT`, `YN_TIMEOUT` |
 | Signed cache purge | `/yn-cache/invalidate` and `/yn-cache/invalidateAll` only empty stored pages for the Ynfinite cacheservice (header `ynfinite-signature`, signed with this site's API key) or for a call with this site's API key in the header `ynfinite-api-key`. Before, anyone could empty them (bug B39). Other callers get 403 | always on |
-| Timing | `Server-Timing` header on every page: total, request to Ynfinite (connect, wait), JSON decode, Twig, and the server's own largest steps | `YN_TIMING=true` (off by default: it shows internal timings to every visitor) |
+| No MySQL on a page view | The list of stored pages in MySQL is only used when a page is stored or purged; before, every page view connected to MySQL to check that its table exists | always on |
+| Timing | `Server-Timing` header on every page: total, start-up (boot), request to Ynfinite (connect, wait), JSON decode, Twig, and the server's own largest steps | `YN_TIMING=true` (off by default: it shows internal timings to every visitor) |
 
 Tests of these parts: `docker run --rm -v "$PWD":/app -v <client>/vendor:/app/vendor -w /app/public ynfinite-bootstrap-php php ../tests/perf/run.php`
+
+Rolling out a new version: empty `tmp/cache/` on the host. It holds the compiled container and route cache, which
+deploys never delete; without that the host keeps running the old `config/container.php`.
 
 Emptying the stored pages by hand: `curl -H "ynfinite-api-key: <this site's API key>" https://<site>/yn-cache/invalidateAll`
 
