@@ -125,6 +125,30 @@ $columns = $capsule->getConnection()->getSchemaBuilder()->getColumnListing('stat
 sort($columns);
 check('the table has the same columns as before', $columns === ['cache_key', 'created_at', 'filename', 'id', 'type', 'updated_at']);
 
+// --- error details only in development (B41) ------------------------------------------------------------------------
+// Visitors saw the exception, SQL and file paths of the host on an error. Now only with DEV set to something other
+// than "false"; without DEV the details stay hidden. One PHP process per case (.env is read once per process).
+$settingsFor = function ($env) use ($base) {
+    $dir = $base . '/b41-' . md5($env);
+    @mkdir($dir . '/config', 0777, true);
+    copy(__DIR__ . '/../../config/settings.php', $dir . '/config/settings.php');
+    copy(__DIR__ . '/../../config/ynfinite.php', $dir . '/config/ynfinite.php');
+    file_put_contents($dir . '/.env', $env . "\nDB_HOST=x\nDB_USER=x\nDB_NAME=x\nDB_PASSWORD=x\n");
+    $code = 'require ' . var_export(realpath(__DIR__ . '/../../vendor/autoload.php'), true) . ';'
+        . 'function toBoolean($v) { return !(!$v || $v === "false"); }'
+        // as public/index.php and config/bootstrap.php: .env first
+        . 'Dotenv\\Dotenv::createImmutable(' . var_export($dir, true) . ')->load();'
+        . '$s = require ' . var_export($dir . '/config/settings.php', true) . ';'
+        . 'echo json_encode([$s["error"]["display_error_details"], ini_get("display_errors")]);';
+    return json_decode(shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code)), true);
+};
+check('production (DEV=false): no error details', $settingsFor('DEV=false') === [false, '0']);
+check('without DEV: no error details', $settingsFor('X=1') === [false, '0']);
+check('development (DEV=true): error details', $settingsFor('DEV=true') === [true, '1']);
+$containerCode = file_get_contents(__DIR__ . '/../../config/container.php');
+check('the shutdown handler follows the setting', strpos($containerCode, '$displayErrorDetails = true;') === false
+    && strpos($containerCode, "['error']['display_error_details']") !== false);
+
 // --- purge signature (B39) -----------------------------------------------------------------------------------------
 $key = 'site-api-key';
 $now = 1795800000;

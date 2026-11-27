@@ -45,7 +45,8 @@ return [
 
         $app = AppFactory::create();
 
-        $displayErrorDetails = true;
+        // B41: only in development (config/settings.php)
+        $displayErrorDetails = (bool) $container->get('settings')['error']['display_error_details'];
         
         $callableResolver = $app->getCallableResolver();
         $responseFactory = $app->getResponseFactory();
