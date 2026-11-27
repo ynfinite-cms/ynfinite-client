@@ -1,25 +1,25 @@
 <?php
-
 namespace App\Utils\Twig\Tokens;
 
 #[\Twig\Attribute\YieldReady]
 class IsScriptActiveNode extends \Twig\Node\Node {
-    public $script;
-    
-    public function __construct($tests, int $lineno, $script = null)
+
+    public $name;
+
+    // $name: the script's name; the check runs at render time (ConsentRuntime::scriptActive, Phase 10)
+    public function __construct($tests, int $lineno, $name = null)
     {
         $nodes = ['tests' => $tests];
-
-        $this->script = $script;
+        $this->name = $name;
 
         parent::__construct($nodes, [], $lineno);
     }
-    
+
     public function compile(\Twig\Compiler $compiler)
     {
         $compiler->addDebugInfo($this);
-        if($this->script) {
-            $compiler->subcompile($this->getNode('tests'));
-        }
+        $compiler->write('if (\\App\\Utils\\Twig\\ConsentRuntime::scriptActive(')->repr($this->name)->raw(")) {\n")->indent();
+        $compiler->subcompile($this->getNode('tests'));
+        $compiler->outdent()->write("}\n");
     }
 }

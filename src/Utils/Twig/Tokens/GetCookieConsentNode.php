@@ -1,39 +1,34 @@
 <?php
-
 namespace App\Utils\Twig\Tokens;
 
 #[\Twig\Attribute\YieldReady]
 class GetCookieConsentNode extends \Twig\Node\Node {
 
     public $twig;
-    public $active;
-    public $cookie;
+    public $name;
 
-    public function __construct($tests, int $lineno, $twig, $cookie = array())
+    // $name: the cookie's alias. Decided at render time (ConsentRuntime::cookieConsent, Phase 10): with consent the
+    // block's content, without it the consent template with that cookie, as before (then decided at compile time)
+    public function __construct($tests, int $lineno, $twig, $name = null)
     {
         $nodes = ['tests' => $tests];
-
-        $this->active = $cookie["active"];
-        $this->cookie = $cookie["cookie"];
         $this->twig = $twig;
+        $this->name = $name;
 
         parent::__construct($nodes, [], $lineno);
     }
-    
+
     public function compile(\Twig\Compiler $compiler): void
     {
         $compiler->addDebugInfo($this);
-        if($this->active) {
-            $compiler->subcompile($this->getNode('tests'));
-        }
-        else {
-            // $cookieConsent = $this->twig->render("yn/module/cookieManager/consent.twig", array("cookie" => $this->cookie));
-            
-            $compiler->write('yield from $this->load(\'yn/module/consentManager/consent.twig\', ');
-            $compiler->repr($this->getTemplateLine());
-            $compiler->write(')->unwrap()->yield(');
-            $compiler->repr(array("cookie" => $this->cookie));
-            $compiler->write(');');
-        }
+        $consent = '$' . $compiler->getVarName();
+        $compiler->write($consent . ' = \\App\\Utils\\Twig\\ConsentRuntime::cookieConsent(')->repr($this->name)->raw(");\n");
+        $compiler->write('if (' . $consent . "['active']) {\n")->indent();
+        $compiler->subcompile($this->getNode('tests'));
+        $compiler->outdent()->write("} else {\n")->indent();
+        $compiler->write('yield from $this->load(\'yn/module/consentManager/consent.twig\', ');
+        $compiler->repr($this->getTemplateLine());
+        $compiler->raw(')->unwrap()->yield(array("cookie" => ' . $consent . "['cookie']));\n");
+        $compiler->outdent()->write("}\n");
     }
 }

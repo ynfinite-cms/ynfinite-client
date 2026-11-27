@@ -60,9 +60,9 @@ class IsCookieActive extends \Twig\TokenParser\AbstractTokenParser
 
         $stream->expect(/* Token::BLOCK_END_TYPE */ 3);
 
-        $isActiveCookie = $this->findCookie($name);
 
-        return new IsCookieActiveNode(new \Twig\Node\Nodes($tests), $lineno, $isActiveCookie);
+        // Phase 10: decided at render time (ConsentRuntime), so compiled templates can be cached
+        return new IsCookieActiveNode(new \Twig\Node\Nodes($tests), $lineno, $name);
     }
 
     public function getTag()

@@ -15,6 +15,7 @@ final class PartCache
 {
     public const REQUEST_HEADER = 'ynfinite-parts';
     public const MARKER = '$ynPart';
+    public const SAME_AS = '$ynSameAs';
     private const KEEP_PER_PART = 3;
 
     private static function dir(): string
@@ -87,6 +88,10 @@ final class PartCache
     public static function resolve(array &$body, ?string $responseHeader): bool
     {
         $full = self::parseHeader($responseHeader);
+        // templates-once (Phase 10): the server sends the template list once (in data.templates) and marks the other
+        // place; it is the same list, put back after the parts below
+        $sameAs = isset($body['templates']) && is_array($body['templates']) && count($body['templates']) === 1
+            && ($body['templates'][self::SAME_AS] ?? null) === 'data.templates';
         foreach (['templates', 'data.templates', 'data.global'] as $name) {
             $node = &self::at($body, $name);
             if (is_array($node) && count($node) === 1 && isset($node[self::MARKER])) {
@@ -99,6 +104,12 @@ final class PartCache
                 self::store($name, $full[$name], $node);
             }
             unset($node);
+        }
+        if ($sameAs) {
+            if (!isset($body['data']) || !array_key_exists('templates', $body['data'])) {
+                return false;
+            }
+            $body['templates'] = $body['data']['templates'];
         }
         return true;
     }

@@ -85,6 +85,19 @@ final class CurlHandler
         // Performance program step 50: accept every encoding this curl can decode (brotli, gzip); curl decodes it.
         // The answer of a page is 0.5-3 MB of JSON, about 55-100 KB compressed.
         $this->ch->setOpt(CURLOPT_ENCODING, '');
+        // Phase 10: a server that does not answer no longer holds this PHP worker forever (before: no timeout at all).
+        // A timeout answers like an unreachable server (maintenance page). YN_CONNECT_TIMEOUT / YN_TIMEOUT in seconds.
+        $this->ch->setOpt(CURLOPT_CONNECTTIMEOUT, max(1, (int) ($_ENV['YN_CONNECT_TIMEOUT'] ?? 5)));
+        $this->ch->setOpt(CURLOPT_TIMEOUT, max(5, (int) ($_ENV['YN_TIMEOUT'] ?? 60)));
+        // Phase 10: from PHP 8.5 on, connections, TLS sessions and DNS answers are kept between page views
+        // (persistent share handle); before, every page view opened a new TLS connection to the server.
+        if (function_exists('curl_share_init_persistent')) {
+            static $share = null;
+            if ($share === null) {
+                $share = curl_share_init_persistent([CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_SSL_SESSION]);
+            }
+            $this->ch->setOpt(CURLOPT_SHARE, $share);
+        }
         
         $this->ch->post($this->url, $postBody);
 

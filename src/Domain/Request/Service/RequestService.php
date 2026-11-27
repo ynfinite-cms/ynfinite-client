@@ -133,12 +133,12 @@ class RequestService {
         return $postBody;
     }
 
-    protected function request($path, $service, $body = array(), $json = true, $parts = false)
+    protected function request($path, $service, $body = array(), $json = true, $parts = false, $retry = false)
     {
         $postBody = $body;
         $this->curlHandler->setUrl($service, $path);
-        // step 53: the parts this client keeps (only for page answers)
-        $partsHeader = $parts ? PartCache::header() : '';
+        // step 53: the parts this client keeps (only for page answers; not on the retry below)
+        $partsHeader = $parts && !$retry ? PartCache::header() : '';
         if ($partsHeader !== '') {
             $this->curlHandler->addHeader(PartCache::REQUEST_HEADER, $partsHeader);
         }
@@ -158,9 +158,10 @@ class RequestService {
         if ($json && $parts && is_array($body)) {
             $complete = PartCache::resolve($body, $this->lastHeaders[PartCache::REQUEST_HEADER] ?? null);
             if (!$complete && $partsHeader !== '') {
-                // a referenced part is gone here (cleaned up meanwhile): ask once more without parts
+                // a referenced part is gone here (cleaned up meanwhile): ask once more without parts. The answer is
+                // still resolved: it can carry the templates-once marker (Phase 10)
                 $this->curlHandler->addHeader(PartCache::REQUEST_HEADER, '');
-                return $this->request($path, $service, $postBody, $json, false);
+                return $this->request($path, $service, $postBody, $json, true, true);
             }
         }
 

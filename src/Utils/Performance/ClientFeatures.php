@@ -12,6 +12,8 @@ namespace App\Utils\Performance;
  *   parts         unchanged large parts of the answer (templates, global data) may be replaced by a reference to the
  *                 copy the client keeps (PartCache)
  *   warm          the client accepts signed warm-up views after an edit (ynfinite-warm header)
+ *   templates-once the template list may come once (data.templates); the other place is marked {"$ynSameAs": ...}
+ *   signed-purge  the client's cache endpoints accept only signed calls (ynfinite-signature) or the site's API key
  *   static-pages  the client keeps finished HTML pages (STATIC_PAGES=true)
  *   timing        the client reports timing (YN_TIMING=true)
  */
@@ -21,7 +23,7 @@ final class ClientFeatures
 
     public static function list(): array
     {
-        $features = ['compression', 'cacheable', 'parts', 'warm'];
+        $features = ['compression', 'cacheable', 'parts', 'warm', 'templates-once', 'signed-purge'];
         if (filter_var($_ENV['STATIC_PAGES'] ?? 'false', FILTER_VALIDATE_BOOLEAN) === true) {
             $features[] = 'static-pages';
         }

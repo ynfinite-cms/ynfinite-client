@@ -10,6 +10,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 use App\Utils\Cache\PartCache;
 use App\Utils\Performance\ClientFeatures;
 use App\Utils\Performance\Timing;
+use App\Utils\Security\PurgeSignature;
 
 $failures = 0;
 function check($name, $condition)
@@ -60,6 +61,64 @@ $odd = ['templates' => [], 'data' => ['global' => []]];
 $oddCopy = $odd;
 check('empty parts resolve', PartCache::resolve($oddCopy, 'templates=e1,data.global=e2') && $oddCopy === $odd);
 
+// templates-once: the top-level list is marked, the copy in data.templates is put back
+$once = ['templates' => [PartCache::MARKER => 'never', PartCache::SAME_AS => 'x'], 'data' => []];
+$sameAs = ['templates' => [PartCache::SAME_AS => 'data.templates'], 'data' => ['templates' => $templates, 'page' => 1]];
+check('templates-once: the list is put back from data.templates', PartCache::resolve($sameAs, '') && $sameAs['templates'] === $templates);
+$keep = ['data' => ['templates' => $templates]];
+PartCache::resolve($keep, 'data.templates=d1');
+$both = ['templates' => [PartCache::SAME_AS => 'data.templates'], 'data' => ['templates' => [PartCache::MARKER => 'd1']]];
+check('templates-once together with a kept part', PartCache::resolve($both, '') && $both['templates'] === $templates && $both['data']['templates'] === $templates);
+$broken = ['templates' => [PartCache::SAME_AS => 'data.templates'], 'data' => []];
+check('templates-once without data.templates is reported', PartCache::resolve($broken, '') === false);
+
+// a kept part is gone (cleaned up meanwhile): the client asks again without parts; that answer can still carry the
+// templates-once marker, which must be resolved too
+$fakeCurl = new class {
+    public $answers = [];
+    public $sent = [];
+    public $headers = [];
+    public function setUrl($service, $path) {}
+    public function addHeader($key, $value) { $this->headers[$key] = $value; }
+    public function exec($body) {
+        $this->sent[] = $this->headers['ynfinite-parts'] ?? null;
+        return ['body' => json_encode(array_shift($this->answers)), 'statusCode' => 200, 'headers' => []];
+    }
+};
+$container = new class implements \Psr\Container\ContainerInterface {
+    public function get(string $id) { return ['ynfinite' => ['auth' => ['api_key' => 'k', 'service_id' => 's']]]; }
+    public function has(string $id): bool { return true; }
+};
+$service = new class(new \SlimSession\Helper(), $container) extends \App\Domain\Request\Service\RequestService {
+    public function page() { return $this->request('/page', 'svc', [], true, true); }
+};
+$service->curlHandler = $fakeCurl;
+$fakeCurl->answers = [
+    ['templates' => [PartCache::SAME_AS => 'data.templates'], 'data' => ['templates' => [PartCache::MARKER => 'gone0000000000000000']], 'type' => 'page'],
+    ['templates' => [PartCache::SAME_AS => 'data.templates'], 'data' => ['templates' => $templates], 'type' => 'page'],
+];
+$retried = $service->page();
+check('missing kept part: asked again without parts', count($fakeCurl->sent) === 2 && $fakeCurl->sent[0] !== '' && $fakeCurl->sent[1] === '');
+check('missing kept part: the retry answer is resolved (templates-once)', $retried['body']['templates'] === $templates && $retried['body']['data']['templates'] === $templates);
+
+// --- purge signature (B39) -----------------------------------------------------------------------------------------
+$key = 'site-api-key';
+$now = 1795800000;
+$server = ['HTTP_HOST' => 'WWW.Kunde.de', 'REQUEST_URI' => '/yn-cache/invalidate?x=1'];
+$sign = function ($seconds, $host, $path, $keys, $apiKey) {
+    return $seconds . '.' . hash_hmac('sha256', PurgeSignature::message($seconds, $host, $path, $keys), $apiKey);
+};
+$keys = ['PAGE_b', 'PAGE_a'];
+check('signed call is allowed (keys in any order)', PurgeSignature::allowed($server + ['HTTP_YNFINITE_SIGNATURE' => $sign($now, 'www.kunde.de', '/yn-cache/invalidate', ['PAGE_a', 'PAGE_b'], $key)], $keys, $key, $now));
+check('unsigned call is refused', !PurgeSignature::allowed($server, $keys, $key, $now));
+check('wrong key is refused', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_SIGNATURE' => $sign($now, 'www.kunde.de', '/yn-cache/invalidate', $keys, 'other')], $keys, $key, $now));
+check('older than 10 minutes is refused', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_SIGNATURE' => $sign($now - 601, 'www.kunde.de', '/yn-cache/invalidate', $keys, $key)], $keys, $key, $now));
+check('other keys are refused', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_SIGNATURE' => $sign($now, 'www.kunde.de', '/yn-cache/invalidate', ['PAGE_c'], $key)], $keys, $key, $now));
+check('other host is refused', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_SIGNATURE' => $sign($now, 'evil.de', '/yn-cache/invalidate', $keys, $key)], $keys, $key, $now));
+check('the site API key by hand is allowed', PurgeSignature::allowed($server + ['HTTP_YNFINITE_API_KEY' => $key], [], $key, $now));
+check('a wrong API key by hand is refused', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_API_KEY' => 'nope'], [], $key, $now));
+check('without a configured key nothing is allowed', !PurgeSignature::allowed($server + ['HTTP_YNFINITE_API_KEY' => ''], [], '', $now));
+
 // --- Timing ------------------------------------------------------------------------------------------------------
 $_ENV['YN_TIMING'] = 'false';
 check('timing off by default', Timing::enabled() === false);
@@ -81,7 +140,7 @@ check('header has total, own steps and server steps', strpos($out, 'yn-total;dur
 
 // --- features ----------------------------------------------------------------------------------------------------
 $_ENV['STATIC_PAGES'] = 'false';
-check('features without static pages', ClientFeatures::header() === 'compression, cacheable, parts, warm, timing');
+check('features without static pages', ClientFeatures::header() === 'compression, cacheable, parts, warm, templates-once, signed-purge, timing');
 $_ENV['STATIC_PAGES'] = 'true';
 check('features with static pages', strpos(ClientFeatures::header(), 'static-pages') !== false);
 
