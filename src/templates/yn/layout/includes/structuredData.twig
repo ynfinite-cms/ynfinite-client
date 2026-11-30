@@ -17,8 +17,8 @@
         {
             "@context": "https://schema.org/",
             "@type": "WebSite",
-            "name": {{ _yn_website_name|striptags|json_encode|raw }},
-            "url": {{ (_ynfinite.domain.origin|trim('/', 'right') ~ '/')|json_encode|raw }}
+            "name": {{ _yn_website_name|json_encode|raw }},
+            "url": {{ _ynfinite.domain.origin|json_encode|raw }}
         }
     </script>
 {% endif %}
