@@ -12,10 +12,12 @@ use SlimSession\Helper as SessionHelper;
 
 use App\Exception\YnfiniteException;
 use App\Utils\Performance\Timing;
+use App\Plugin\RunsPlugins;
 use Exception;
 
 final class RenderPageAction
 {
+    use RunsPlugins;
     public $requestPageService;
     public $renderPageService;
     public $cacheService;
@@ -62,11 +64,18 @@ final class RenderPageAction
                 );
             }
             
-            $data = $this->requestPageService->getPage($request);
+            $pageContext = ['request' => $request, 'operation' => 'page.fetch'];
+            $pluginResult = $this->runPluginHook('page.before_fetch', $pageContext);
+            $data = $pluginResult !== null ? $pluginResult : $this->requestPageService->getPage($request);
+            $pageContext['result'] = $data;
+            $pluginResult = $this->runPluginHook('page.after_fetch', $pageContext);
+            if ($pluginResult !== null) {
+                $data = $pluginResult;
+            }
 
             if (isset($data['type']) && in_array($data['type'], ['maintenance', 'offline'], true)) {
                 $maintenanceStatus = isset($data['statusCode']) ? (int) $data['statusCode'] : 503;
-                $maintenanceMessage = $data['message'] ?? 'Service temporarily unavailable';
+                $maintenanceMessage = $this->toSafeSystemMessage($data['message'] ?? null, 'Service temporarily unavailable');
                 $lang = $this->resolveRequestLanguage();
                 $rendered = $this->renderSystemTemplate('maintenance.twig', [
                     'message'  => $maintenanceMessage,
@@ -75,29 +84,19 @@ final class RenderPageAction
                     'badge'    => $this->getMaintenanceTranslation('yn_maintenanceBadge', $lang, 'Maintenance in progress'),
                 ]);
 
-                if ($rendered !== null) {
-                    $response->getBody()->write($rendered);
-                } else {
-                    $response->getBody()->write($maintenanceMessage);
-                }
-
+                $response->getBody()->write($rendered ?? (string) $maintenanceMessage);
                 return $response->withStatus($maintenanceStatus);
             }
             
             if ((isset($data['type']) && $data['type'] === 'error') || !isset($data['type'])) {
                 $errorStatus = isset($data['statusCode']) ? (int) $data['statusCode'] : 500;
-                $errorMessage = $data['message'] ?? 'An unexpected error occurred.';
+                $errorMessage = $this->toSafeSystemMessage($data['message'] ?? null, 'An unexpected error occurred.');
                 $rendered = $this->renderSystemTemplate('error.twig', [
                     'message' => $errorMessage,
                     'statusCode' => $errorStatus,
                 ]);
 
-                if ($rendered !== null) {
-                    $response->getBody()->write($rendered);
-                    return $response->withStatus($errorStatus);
-                }
-
-                $response->getBody()->write('An error occurred: ' . $errorMessage);
+                $response->getBody()->write($rendered ?? 'An error occurred: ' . $errorMessage);
                 return $response->withStatus($errorStatus);
             }
 
@@ -106,8 +105,8 @@ final class RenderPageAction
             }
 
             if (isset($data['type']) && $data['type'] === '404') {
-                $renderedTemplate = Timing::measure('twig', function () use ($data) {
-                    return $this->renderPageService->render($data["templates"], $data["data"]);
+                $renderedTemplate = Timing::measure('twig', function () use ($request, $data) {
+                    return $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
                 });
                 $response->getBody()->write($renderedTemplate);
                 return $this->withTiming($response->withStatus(404));
@@ -130,8 +129,8 @@ final class RenderPageAction
                     && isset($_POST['fields']['general_password'])) {
                     return $response->withHeader('Location', $_SERVER['REQUEST_URI'])->withStatus(302);
                 }
-                $renderedTemplate = Timing::measure('twig', function () use ($data) {
-                    return $this->renderPageService->render($data["templates"], $data["data"]);
+                $renderedTemplate = Timing::measure('twig', function () use ($request, $data) {
+                    return $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
                 });
                 if($data["data"]["page"]["type"] !== "404" && $this->isStaticCacheable($request)) {
                     $this->cacheService->createCache("PAGE", $renderedTemplate);
@@ -196,6 +195,19 @@ final class RenderPageAction
         return 'de';
     }
 
+    private function renderPageWithPlugins(ServerRequestInterface $request, array $templates, array $data): string
+    {
+        $context = ['request' => $request, 'templates' => $templates, 'data' => $data, 'operation' => 'page.render'];
+        $pluginResult = $this->runPluginHook('page.before_render', $context);
+        $rendered = is_string($pluginResult)
+            ? $pluginResult
+            : $this->renderPageService->render($templates, $data);
+
+        $context['result'] = $rendered;
+        $pluginResult = $this->runPluginHook('page.after_render', $context);
+        return is_string($pluginResult) ? $pluginResult : $rendered;
+    }
+
     private function getMaintenanceTranslation(string $key, string $lang, string $fallback): string
     {
         $localeDir = __DIR__ . '/../locale/';
@@ -211,6 +223,18 @@ final class RenderPageAction
         }
 
         return $fallback;
+    }
+
+    /**
+     * Backend messages may echo request input (e.g. an invalid formId), so they are HTML-escaped
+     * with only line breaks kept. Returning Markup keeps project-specific system templates that
+     * still use |raw safe, while autoescaping templates do not double-escape it.
+     */
+    private function toSafeSystemMessage($message, string $fallback): \Twig\Markup
+    {
+        $escaped = htmlspecialchars(is_scalar($message) ? (string) $message : $fallback, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return new \Twig\Markup(preg_replace('#&lt;br\s*/?&gt;#i', '<br>', $escaped), 'UTF-8');
     }
 
     private function renderSystemTemplate(string $templateName, array $context): ?string

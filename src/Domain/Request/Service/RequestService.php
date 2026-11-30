@@ -10,8 +10,10 @@ use App\Domain\Request\Utils\CurlHandler;
 use App\Utils\Cache\PartCache;
 use App\Utils\Performance\ClientFeatures;
 use App\Utils\Performance\Timing;
+use App\Plugin\RunsPlugins;
 
 class RequestService {
+    use RunsPlugins;
 
     private $repository;
     public $settings;
