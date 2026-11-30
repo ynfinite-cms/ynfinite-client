@@ -9,12 +9,15 @@
             {% include "yn/layout/includes/type/" ~ _yn_schema.type|raw ~ ".twig" %}
         {% endif %}
     {% endfor %}
+{% endif %}
 
+{% set _yn_website_name = _ynfinite.site.meta.title ?: _ynfinite.page.meta.title %}
+{% if _yn_website_name and _ynfinite.domain.origin %}
     <script type="application/ld+json">
         {
             "@context": "https://schema.org/",
             "@type": "WebSite",
-            "name": {{ (_ynfinite.content.settings.seo.title ?: _ynfinite.page.meta.title ?: _ynfinite.site.meta.title)|json_encode|raw }},
+            "name": {{ _yn_website_name|json_encode|raw }},
             "url": {{ _ynfinite.domain.origin|json_encode|raw }}
         }
     </script>
