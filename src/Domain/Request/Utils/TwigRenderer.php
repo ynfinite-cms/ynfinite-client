@@ -14,6 +14,7 @@ use App\Utils\Twig\Tokens\IsCookieActive;
 use App\Utils\Twig\Tokens\IsCookieActiveSeo;
 use App\Utils\Twig\Tokens\GetCookieConsent;
 use App\Utils\Twig\Tokens\IsScriptActive;
+use App\Utils\Twig\ConsentRuntime;
 use App\Utils\Twig\TwigUtils;
 use App\Utils\Twig\I18nUtils;
 
@@ -63,7 +64,12 @@ final class TwigRenderer
         $rootPath = realpath(__DIR__);
 
         // $loader = new ArrayLoader($this->templates);
-        $this->twig = new Environment($loader, ['debug' => true, "use_yield" => true/* 'cache' =>6 getcwd().'/../tmp/twig_cache', */]);
+        // Phase 10: compiled templates are kept in tmp/twig_cache (recompiled when a template file changes: auto_reload).
+        // Possible since the consent tags decide at render time (ConsentRuntime). YN_TWIG_CACHE=false switches it off.
+        // Only with a writable directory: Twig fails the render when it can't write a compiled template.
+        $twigCacheDir = getcwd() . '/../tmp/twig_cache';
+        $twigCache = filter_var($_ENV['YN_TWIG_CACHE'] ?? 'true', FILTER_VALIDATE_BOOLEAN) && is_dir($twigCacheDir) && is_writable($twigCacheDir) ? $twigCacheDir : false;
+        $this->twig = new Environment($loader, ['debug' => true, "use_yield" => true, 'cache' => $twigCache, 'auto_reload' => true]);
 
         $this->twig->addExtension(new IntlExtension());
         $this->twig->addExtension(new DebugExtension());
@@ -101,6 +107,8 @@ final class TwigRenderer
 
         $this->twig->addFunction($function);
 
+        // the consent tags read the page view's consent at render time (Phase 10)
+        ConsentRuntime::setData($data);
         $this->twig->addTokenParser(new IsCookieActive($data));
         $this->twig->addTokenParser(new IsCookieActiveSeo($data));
         $this->twig->addTokenParser(new IsScriptActive($data));

@@ -81,7 +81,23 @@ final class CurlHandler
         }
 
         $this->ch->setOpt(CURLOPT_HEADER, 1);
-        $this->ch->setOpt(CURLINFO_HEADER_OUT, true);        
+        $this->ch->setOpt(CURLINFO_HEADER_OUT, true);
+        // Performance program step 50: accept every encoding this curl can decode (brotli, gzip); curl decodes it.
+        // The answer of a page is 0.5-3 MB of JSON, about 55-100 KB compressed.
+        $this->ch->setOpt(CURLOPT_ENCODING, '');
+        // Phase 10: a server that does not answer no longer holds this PHP worker forever (before: no timeout at all).
+        // A timeout answers like an unreachable server (maintenance page). YN_CONNECT_TIMEOUT / YN_TIMEOUT in seconds.
+        $this->ch->setOpt(CURLOPT_CONNECTTIMEOUT, max(1, (int) ($_ENV['YN_CONNECT_TIMEOUT'] ?? 5)));
+        $this->ch->setOpt(CURLOPT_TIMEOUT, max(5, (int) ($_ENV['YN_TIMEOUT'] ?? 60)));
+        // Phase 10: from PHP 8.5 on, connections, TLS sessions and DNS answers are kept between page views
+        // (persistent share handle); before, every page view opened a new TLS connection to the server.
+        if (function_exists('curl_share_init_persistent')) {
+            static $share = null;
+            if ($share === null) {
+                $share = curl_share_init_persistent([CURL_LOCK_DATA_DNS, CURL_LOCK_DATA_CONNECT, CURL_LOCK_DATA_SSL_SESSION]);
+            }
+            $this->ch->setOpt(CURLOPT_SHARE, $share);
+        }
         
         $this->ch->post($this->url, $postBody);
 
@@ -89,7 +105,27 @@ final class CurlHandler
         $header_size = curl_getinfo($this->ch->curl, CURLINFO_HEADER_SIZE);
         $body = substr($response, $header_size);
         $httpCode = $this->ch->getHttpStatus();
-        
-        return array("body" => $body, "statusCode" => $httpCode);
+
+        $info = curl_getinfo($this->ch->curl);
+        \App\Utils\Performance\Timing::add('api', ($info['total_time'] ?? 0) * 1000);
+        \App\Utils\Performance\Timing::add('api-connect', (($info['appconnect_time'] ?? 0) ?: ($info['connect_time'] ?? 0)) * 1000);
+        \App\Utils\Performance\Timing::add('api-wait', max(0, (($info['starttransfer_time'] ?? 0) - (($info['pretransfer_time'] ?? 0))) * 1000));
+
+        return array("body" => $body, "statusCode" => $httpCode, "headers" => self::parseHeaders(substr($response, 0, $header_size)));
+    }
+
+    /** The headers of the last response (lower-case names; with redirects or 100-continue the last block) */
+    private static function parseHeaders(string $block): array
+    {
+        $headers = array();
+        $blocks = preg_split("/\r?\n\r?\n/", trim($block));
+        $last = end($blocks);
+        foreach (preg_split("/\r?\n/", (string) $last) as $line) {
+            $pieces = explode(':', $line, 2);
+            if (count($pieces) === 2) {
+                $headers[strtolower(trim($pieces[0]))] = trim($pieces[1]);
+            }
+        }
+        return $headers;
     }
 }

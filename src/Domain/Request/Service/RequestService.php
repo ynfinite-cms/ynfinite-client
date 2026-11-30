@@ -7,6 +7,9 @@ use SlimSession\Helper as SessionHelper;
 use Psr\Container\ContainerInterface;
 
 use App\Domain\Request\Utils\CurlHandler;
+use App\Utils\Cache\PartCache;
+use App\Utils\Performance\ClientFeatures;
+use App\Utils\Performance\Timing;
 use App\Plugin\RunsPlugins;
 
 class RequestService {
@@ -31,7 +34,12 @@ class RequestService {
 
         $this->curlHandler->addHeader("ynfinite-api-key", $this->settings["auth"]["api_key"]);
         $this->curlHandler->addHeader("ynfinite-service-id", $this->settings["auth"]["service_id"]);
+        // Performance program: what this client can do; the server uses new ways only for clients that announce them
+        $this->curlHandler->addHeader(ClientFeatures::HEADER, ClientFeatures::header());
     }
+
+    /** The headers of the last answer of the Ynfinite server (lower-case names) */
+    public $lastHeaders = array();
 
     protected function getFiles($request) {
         $uploadFields = $request->getUploadedFiles();
@@ -127,15 +135,36 @@ class RequestService {
         return $postBody;
     }
 
-    protected function request($path, $service, $body = array(), $json = true)
+    protected function request($path, $service, $body = array(), $json = true, $parts = false, $retry = false)
     {
+        $postBody = $body;
         $this->curlHandler->setUrl($service, $path);
-        
-        $response = $this->curlHandler->exec($body);  
-        $body = $response["body"];
+        // step 53: the parts this client keeps (only for page answers; not on the retry below)
+        $partsHeader = $parts && !$retry ? PartCache::header() : '';
+        if ($partsHeader !== '') {
+            $this->curlHandler->addHeader(PartCache::REQUEST_HEADER, $partsHeader);
+        }
+
+        $response = $this->curlHandler->exec($body);
+        $raw = $response["body"];
         $statusCode = $response["statusCode"];
+        $this->lastHeaders = $response["headers"] ?? array();
+        Timing::addServerTiming($this->lastHeaders['server-timing'] ?? null);
+        $body = $raw;
         if ($json) {
-            $body = json_decode($body, true);
+            $body = Timing::measure('decode', function () use ($raw) {
+                return json_decode($raw, true);
+            });
+        }
+
+        if ($json && $parts && is_array($body)) {
+            $complete = PartCache::resolve($body, $this->lastHeaders[PartCache::REQUEST_HEADER] ?? null);
+            if (!$complete && $partsHeader !== '') {
+                // a referenced part is gone here (cleaned up meanwhile): ask once more without parts. The answer is
+                // still resolved: it can carry the templates-once marker (Phase 10)
+                $this->curlHandler->addHeader(PartCache::REQUEST_HEADER, '');
+                return $this->request($path, $service, $postBody, $json, true, true);
+            }
         }
 
         return array("body" => $body, "statusCode" => $statusCode);

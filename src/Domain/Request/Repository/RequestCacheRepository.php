@@ -9,11 +9,32 @@ use Illuminate\Database\Query\Builder;
 class RequestCacheRepository {
     private $connection;
 
+    /** Whether static_cache is known to exist in this process (Phase 17: checked on first use, not per page view) */
+    private static $tableReady = false;
+
     public function __construct(Manager $connection) {
         $this->connection = $connection;
     }
 
+    private function ensureTable() {
+        if (self::$tableReady) {
+            return;
+        }
+        $schema = $this->connection->getConnection()->getSchemaBuilder();
+        if (!$schema->hasTable('static_cache')) {
+            $schema->create('static_cache', function ($table) {
+                $table->increments('id');
+                $table->string('cache_key')->index();
+                $table->text('filename');
+                $table->text('type');
+                $table->timestamps();
+            });
+        }
+        self::$tableReady = true;
+    }
+
     public function createCache($cacheKey, $filename) {
+        $this->ensureTable();
         $values = [
             'cache_key' => $cacheKey,
             'filename' => $filename,
@@ -35,6 +56,7 @@ class RequestCacheRepository {
     }
 
     public function invalidateAllCache() {
+        $this->ensureTable();
         $cachedPages = $this->connection->table("static_cache")->get();
 
         // Clear page/request caches from DB
@@ -47,6 +69,7 @@ class RequestCacheRepository {
     }
 
     public function invalidateCache($cacheKeys) {
+        $this->ensureTable();
         if(!is_array($cacheKeys)) $cacheKeys = array($cacheKeys);
         $cachedPages = $this->connection->table('static_cache')->whereIn('cache_key', $cacheKeys)->get();
 

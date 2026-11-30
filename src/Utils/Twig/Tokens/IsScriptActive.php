@@ -46,9 +46,9 @@ class IsScriptActive extends \Twig\TokenParser\AbstractTokenParser
 
         $stream->expect(/* Token::BLOCK_END_TYPE */ 3);
 
-        $isScriptActive = $this->findScript($name);
 
-        return new IsScriptActiveNode(new \Twig\Node\Nodes($tests), $lineno, $isScriptActive);
+        // Phase 10: decided at render time (ConsentRuntime), so compiled templates can be cached
+        return new IsScriptActiveNode(new \Twig\Node\Nodes($tests), $lineno, $name);
     }
 
     public function getTag()

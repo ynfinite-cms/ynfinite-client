@@ -11,6 +11,7 @@ use App\Domain\Request\Service\CacheService;
 use SlimSession\Helper as SessionHelper;
 
 use App\Exception\YnfiniteException;
+use App\Utils\Performance\Timing;
 use App\Plugin\RunsPlugins;
 use Exception;
 
@@ -31,6 +32,8 @@ final class RenderPageAction
         ServerRequestInterface $request, 
         ResponseInterface $response
     ): ResponseInterface {
+        // until here: .env, container, Slim, session, the services this action needs (YN_TIMING)
+        Timing::add('boot', Timing::elapsed());
         try {
             if(!$this->requestPageService->isValidUrl()){
                 http_response_code(410);
@@ -102,9 +105,11 @@ final class RenderPageAction
             }
 
             if (isset($data['type']) && $data['type'] === '404') {
-                $renderedTemplate = $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
+                $renderedTemplate = Timing::measure('twig', function () use ($request, $data) {
+                    return $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
+                });
                 $response->getBody()->write($renderedTemplate);
-                return $response->withStatus(404);
+                return $this->withTiming($response->withStatus(404));
             }   
 
             if (is_array($data)) {
@@ -124,13 +129,15 @@ final class RenderPageAction
                     && isset($_POST['fields']['general_password'])) {
                     return $response->withHeader('Location', $_SERVER['REQUEST_URI'])->withStatus(302);
                 }
-                $renderedTemplate = $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
-                if($data["data"]["page"]["type"] !== "404") {
+                $renderedTemplate = Timing::measure('twig', function () use ($request, $data) {
+                    return $this->renderPageWithPlugins($request, $data["templates"], $data["data"]);
+                });
+                if($data["data"]["page"]["type"] !== "404" && $this->isStaticCacheable($request)) {
                     $this->cacheService->createCache("PAGE", $renderedTemplate);
                 }
 
                 $response->getBody()->write($renderedTemplate);
-                return $response->withStatus(200);
+                return $this->withTiming($response->withStatus(200));
             } else {
                 $response->getBody()->write($data);
                 return $response->withStatus(200);
@@ -142,6 +149,33 @@ final class RenderPageAction
 
         // This should never be reached due to explicit returns above
         return $response->withStatus(500);
+    }
+
+    /**
+     * Whether this page may be kept as finished HTML (STATIC_PAGES, performance program step 52, bug B38).
+     * Only pages the Ynfinite server marks as the same for every visitor (header ynfinite-cacheable: 1, sent by servers
+     * from 2026-11 on), only for a visitor without a login, only for GET. Before, every page was kept, under a name
+     * taken from the visitor's own cookies: a visitor could set them and read a member's page.
+     */
+    private function isStaticCacheable(ServerRequestInterface $request): bool
+    {
+        if ($request->getMethod() !== 'GET') {
+            return false;
+        }
+        if (isset($_COOKIE['loginToken']) || isset($_COOKIE['leadGroupIds'])) {
+            return false;
+        }
+        $headers = $this->requestPageService->lastHeaders ?? array();
+        return ($headers['ynfinite-cacheable'] ?? '') === '1';
+    }
+
+    /** YN_TIMING=true: the steps of this request as Server-Timing header (step 48) */
+    private function withTiming(ResponseInterface $response): ResponseInterface
+    {
+        if (!Timing::enabled()) {
+            return $response;
+        }
+        return $response->withHeader('Server-Timing', Timing::header());
     }
 
     private function resolveRequestLanguage(): string

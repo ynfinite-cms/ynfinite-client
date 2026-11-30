@@ -45,7 +45,8 @@ return [
 
         $app = AppFactory::create();
 
-        $displayErrorDetails = true;
+        // B41: only in development (config/settings.php)
+        $displayErrorDetails = (bool) $container->get('settings')['error']['display_error_details'];
         
         $callableResolver = $app->getCallableResolver();
         $responseFactory = $app->getResponseFactory();
@@ -70,16 +71,9 @@ return [
         $capsule->setAsGlobal();
         $capsule->bootEloquent();
 
-        if (!Manager::schema()->hasTable('static_cache')) {
-            Manager::schema()->create('static_cache', function ($table) {
-                $table->increments('id');
-                $table->string('cache_key')->index();
-                $table->text('filename');
-                $table->text('type');
-                $table->timestamps();
-            });
-        }
-
+        // Phase 17: no connection here. Every page view builds this manager (the cache repository needs it), but only
+        // storing or purging pages uses MySQL; the repository creates static_cache on its first use.
+        // Hosts keep the compiled container in tmp/cache until it is deleted: there this factory still checks the table.
         return $capsule;
     },
 
