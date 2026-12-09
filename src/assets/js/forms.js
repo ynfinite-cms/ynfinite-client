@@ -737,8 +737,9 @@ const YnfiniteForms = {
 		const hasProof = method == 'get' ? true : element.getAttribute('data-has-proof')
 		const proofenHash = method == 'get' ? true : element.getAttribute('data-proofen-hash')
 		const formSubmitButton = element.querySelector('button[type=submit]')
+		const noBotProtection = element.classList.contains('yn-no-bot-protection')
 
-		if (!captchaExists) {
+		if (!captchaExists && !noBotProtection) {
 			checkFocus(element)
 			checkTryTypingConsistency()
 
@@ -805,7 +806,7 @@ const YnfiniteForms = {
 			}
 		}
 
-		if (captchaExists) {
+		if (captchaExists && !noBotProtection) {
 			const captchaValidation = validateCaptcha(element)
 			if (!captchaValidation) {
 				if (debug) {
@@ -829,7 +830,7 @@ const YnfiniteForms = {
 			}
 		}
 
-		if (botScore >= 100) {
+		if (botScore >= 100 && !noBotProtection) {
 			console.log('&cSorry, there is no proof here that you are a human. The form can not be sent.', 'color: red')
 			formSubmitButton.classList.remove('yn-loader')
 			formSubmitButton.style.removeProperty('padding-left')
