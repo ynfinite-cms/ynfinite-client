@@ -734,8 +734,8 @@ const YnfiniteForms = {
 
 		const redirect = element.getAttribute('redirect')
 		const method = element.getAttribute('method')
-		const hasProof = element.getAttribute('data-has-proof')
-		const proofenHash = element.getAttribute('data-proofen-hash')
+		const hasProof = method == 'get' ? true : element.getAttribute('data-has-proof')
+		const proofenHash = method == 'get' ? true : element.getAttribute('data-proofen-hash')
 		const formSubmitButton = element.querySelector('button[type=submit]')
 		const skipBotProtection = method === 'get' || element.classList.contains('yn-no-bot-protection')
 
