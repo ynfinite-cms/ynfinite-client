@@ -734,112 +734,114 @@ const YnfiniteForms = {
 
 		const redirect = element.getAttribute('redirect')
 		const method = element.getAttribute('method')
-		const hasProof = method == 'get' ? true : element.getAttribute('data-has-proof')
-		const proofenHash = method == 'get' ? true : element.getAttribute('data-proofen-hash')
+		const hasProof = element.getAttribute('data-has-proof')
+		const proofenHash = element.getAttribute('data-proofen-hash')
 		const formSubmitButton = element.querySelector('button[type=submit]')
-		const noBotProtection = element.classList.contains('yn-no-bot-protection')
+		const skipBotProtection = method === 'get' || element.classList.contains('yn-no-bot-protection')
 
-		if (!captchaExists && !noBotProtection) {
-			checkFocus(element)
-			checkTryTypingConsistency()
+		if (!skipBotProtection) {
+			if (!captchaExists) {
+				checkFocus(element)
+				checkTryTypingConsistency()
 
-			if (window.checkMouseMovementPatterns) {
-				window.checkMouseMovementPatterns()
+				if (window.checkMouseMovementPatterns) {
+					window.checkMouseMovementPatterns()
+				}
+
+				if (!hasProof) {
+					botScore += 100
+					if (!errorCodes.includes('15')) {
+						errorCodes.push('15')
+					}
+
+					if (debug) {
+						console.log('%cBot detected by missing hasProof (added 100 Score)', 'color: red')
+						console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
+					}
+				} else {
+					if (debug) {
+						console.log('%cHasProof check passed', 'color: green')
+					}
+				}
+
+				if (!proofenHash) {
+					botScore += 100
+					if (!errorCodes.includes('16')) {
+						errorCodes.push('16')
+					}
+
+					if (debug) {
+						console.log('%cBot detected by missing proofenHash (added 100 Score)', 'color: red')
+						console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
+					}
+				} else {
+					if (debug) {
+						console.log('%cProofenHash check passed', 'color: green')
+					}
+				}
+
+				if (!humanMovement) {
+					botScore += 50
+					if (!errorCodes.includes('17')) {
+						errorCodes.push('17')
+					}
+
+					if (debug) {
+						console.log('%cBot detected by movement (added 100 Score)', 'color: red')
+						console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
+					}
+				}
+
+				if (botScore >= 100) {
+					console.log(`%cBot score: ${botScore}`, 'color: red')
+				} else if (botScore < 100) {
+					console.log(`%cBot score: ${botScore}`, 'color: green')
+				}
+
+				if (botScore > 0 && botScore < 100) {
+					if (debug) {
+						console.log('%cPossible Bot detected - adding captcha', 'color: yellow')
+					}
+					createCaptcha(element)
+					return false
+				}
 			}
 
-			if (!hasProof) {
-				botScore += 100
-				if (!errorCodes.includes('15')) {
-					errorCodes.push('15')
-				}
-
-				if (debug) {
-					console.log('%cBot detected by missing hasProof (added 100 Score)', 'color: red')
-					console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
-				}
-			} else {
-				if (debug) {
-					console.log('%cHasProof check passed', 'color: green')
-				}
-			}
-
-			if (!proofenHash) {
-				botScore += 100
-				if (!errorCodes.includes('16')) {
-					errorCodes.push('16')
-				}
-
-				if (debug) {
-					console.log('%cBot detected by missing proofenHash (added 100 Score)', 'color: red')
-					console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
-				}
-			} else {
-				if (debug) {
-					console.log('%cProofenHash check passed', 'color: green')
-				}
-			}
-
-			if (!humanMovement) {
-				botScore += 50
-				if (!errorCodes.includes('17')) {
-					errorCodes.push('17')
-				}
-
-				if (debug) {
-					console.log('%cBot detected by movement (added 100 Score)', 'color: red')
-					console.log('%cNew Botscore: ' + botScore, `color: ${botScore >= 100 ? 'red' : 'yellow'}`)
+			if (captchaExists) {
+				const captchaValidation = validateCaptcha(element)
+				if (!captchaValidation) {
+					if (debug) {
+						console.log('%cCaptcha check failed', 'color: red')
+					}
+					const captchaTextBox = element.querySelector('.captchaTextBox')
+					captchaTextBox.setCustomValidity('Der eingegebene Captcha-Code stimmt nicht überein. Bitte versuche es erneut.')
+					captchaTextBox.reportValidity()
+					captchaTextBox.focus()
+					// Reset validation message after user starts typing
+					captchaTextBox.addEventListener(
+						'input',
+						() => {
+							captchaTextBox.setCustomValidity('')
+						},
+						{ once: true }
+					)
+					return false
+				} else if (debug) {
+					console.log('%cCaptcha check passed', 'color: green')
 				}
 			}
 
 			if (botScore >= 100) {
-				console.log(`%cBot score: ${botScore}`, 'color: red')
-			} else if (botScore < 100) {
-				console.log(`%cBot score: ${botScore}`, 'color: green')
+				console.log('&cSorry, there is no proof here that you are a human. The form can not be sent.', 'color: red')
+				formSubmitButton.classList.remove('yn-loader')
+				formSubmitButton.style.removeProperty('padding-left')
+				formSubmitButton.style.borderColor = 'var(--error, red)'
+				formSubmitButton.style.backgroundColor = 'var(--error, red)'
+				formSubmitButton.style.color = 'var(--light, white)'
+				formSubmitButton.style.pointerEvents = 'none'
+				formSubmitButton.textContent = `Bot-Schutz fehlgeschlagen [${errorCodes.join(', ')}]. Bitte neu laden.`
+				return
 			}
-
-			if (botScore > 0 && botScore < 100) {
-				if (debug) {
-					console.log('%cPossible Bot detected - adding captcha', 'color: yellow')
-				}
-				createCaptcha(element)
-				return false
-			}
-		}
-
-		if (captchaExists && !noBotProtection) {
-			const captchaValidation = validateCaptcha(element)
-			if (!captchaValidation) {
-				if (debug) {
-					console.log('%cCaptcha check failed', 'color: red')
-				}
-				const captchaTextBox = element.querySelector('.captchaTextBox')
-				captchaTextBox.setCustomValidity('Der eingegebene Captcha-Code stimmt nicht überein. Bitte versuche es erneut.')
-				captchaTextBox.reportValidity()
-				captchaTextBox.focus()
-				// Reset validation message after user starts typing
-				captchaTextBox.addEventListener(
-					'input',
-					() => {
-						captchaTextBox.setCustomValidity('')
-					},
-					{ once: true }
-				)
-				return false
-			} else if (debug) {
-				console.log('%cCaptcha check passed', 'color: green')
-			}
-		}
-
-		if (botScore >= 100 && !noBotProtection) {
-			console.log('&cSorry, there is no proof here that you are a human. The form can not be sent.', 'color: red')
-			formSubmitButton.classList.remove('yn-loader')
-			formSubmitButton.style.removeProperty('padding-left')
-			formSubmitButton.style.borderColor = 'var(--error, red)'
-			formSubmitButton.style.backgroundColor = 'var(--error, red)'
-			formSubmitButton.style.color = 'var(--light, white)'
-			formSubmitButton.style.pointerEvents = 'none'
-			formSubmitButton.textContent = `Bot-Schutz fehlgeschlagen [${errorCodes.join(', ')}]. Bitte neu laden.`
-			return
 		}
 
 		if (redirect === 'true') {
