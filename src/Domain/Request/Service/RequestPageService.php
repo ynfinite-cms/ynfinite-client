@@ -10,11 +10,12 @@ use SlimSession\Helper as SessionHelper;
 use App\Domain\Request\Service\RequestService;
 
 final class RequestPageService extends RequestService
-{ 
+{
     private $repository;
     public $settings;
-    
-    public function __construct(SessionHelper $session, ContainerInterface $container) {
+
+    public function __construct(SessionHelper $session, ContainerInterface $container)
+    {
         parent::__construct($session, $container);
     }
 
@@ -26,36 +27,25 @@ final class RequestPageService extends RequestService
         $postBody = $this->getBody($request);
 
         $request = $this->request(trim($path), $this->settings["services"]["frontend"], $postBody, $jsonResponse);
-        if(isset($request["body"])){
+        if (isset($request["body"])) {
             $statusCode = $request["statusCode"];
             $body = $request["body"];
         } else {
             $statusCode = 503;
-            $body = array(
-                "type" => "offline",
-                "message" => "Unsere Webseite ist derzeit wegen Wartungsarbeiten nicht erreichbar. <br> Bitte versuche es später noch einmal - wir sind bald wieder für dich da!"
-            );
+            $body = array("message" => "Unsere Webseite ist derzeit wegen Wartungsarbeiten nicht erreichbar. <br> Bitte versuche es später noch einmal - wir sind bald wieder für dich da!");
         }
-        if(in_array($statusCode, [200, 201, 206], true)){
+        if (in_array($statusCode, [200, 201, 206], true)) {
             // Page render
             $body["type"] = 'page';
             return $body;
-        }
-        else if(in_array($statusCode, [301, 302, 307, 308], true)){
+        } else if (in_array($statusCode, [301, 302, 307, 308], true)) {
             // Redirect handling
             return array(
-                "type" => 'redirect', 
-                "statusCode" => $statusCode, 
+                "type" => 'redirect',
+                "statusCode" => $statusCode,
                 "url" => $body['url']
             );
-        } else if ($statusCode === 503 && isset($body['type']) && $body['type'] === 'offline') {
-            // Maintenance mode
-            return array(
-                "type" => 'maintenance',
-                "message" => $body['message'] ?? 'Service temporarily unavailable',
-                "statusCode" => $statusCode
-            );
-        } else if ($statusCode === 404){
+        } else if ($statusCode === 404) {
             // 404 render
             $body = $body['message'];
             $body["type"] = '404';
@@ -66,7 +56,8 @@ final class RequestPageService extends RequestService
         }
     }
 
-    public function isValidUrl(){
+    public function isValidUrl()
+    {
         $allowedFileTypes = ['html', 'htm'];
         $currentURL = (empty($_SERVER['HTTPS']) ? 'http' : 'https') . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
         // Parse URL to get query parameters
@@ -86,11 +77,18 @@ final class RequestPageService extends RequestService
             return false;
         }
 
-        // Parse query string manually and check for duplicate parameters
+        // Repeated array inputs (e.g. fields[general_ort][]) are valid filters.
         $parameters = array_count_values(array_map(function ($pair) {
-            return explode('=', $pair)[0];
-        }, explode('&', $queryString)));
+            return urldecode(explode('=', $pair, 2)[0]);
+        }, array_filter(explode('&', $queryString), 'strlen')));
+        $hasDuplicateScalar = false;
+        foreach ($parameters as $parameter => $count) {
+            if ($count > 1 && !preg_match('/\[\]$/', $parameter)) {
+                $hasDuplicateScalar = true;
+                break;
+            }
+        }
 
-        return !(max($parameters) > 1) && (!array_key_exists('extension', $path_parts) || (array_key_exists('extension', $path_parts) && in_array($path_parts['extension'], $allowedFileTypes)));
+        return !$hasDuplicateScalar && (!array_key_exists('extension', $path_parts) || (array_key_exists('extension', $path_parts) && in_array($path_parts['extension'], $allowedFileTypes)));
     }
 }
